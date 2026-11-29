@@ -392,6 +392,24 @@ async def test_retry_keeps_the_uploaded_files(services, dreamina):
     assert not inputs.exists()  # removed once submitted
 
 
+async def test_refused_references_are_not_retried(services):
+    from dreamina.browser import ReferencesRefused
+
+    services.accounts.sync_from_env()
+    make_ready(services, "alpha")
+    make_ready(services, "beta")
+    services.browsers.generate_error = ReferencesRefused("the references were refused: Total audio duration can't exceed 30s")
+    job_id = queue_job(services)
+    await services.queue.start()
+    try:
+        await wait_for(lambda: status(services, job_id) == "failed")
+    finally:
+        await services.queue.stop()
+    job = services.db.get_job(job_id)
+    assert len(services.browsers.generate_calls) == 1  # every account would refuse them
+    assert job["error_code"] == "invalid_input" and "can't exceed 30s" in job["error_message"]
+
+
 async def test_retries_stop_after_three_attempts(services):
     services.accounts.sync_from_env()
     make_ready(services, "alpha")

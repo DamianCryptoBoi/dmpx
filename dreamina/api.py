@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -21,7 +22,7 @@ from .accounts import AccountError
 from .catalog import PRICES, ValidationError, estimate_credits, get_model, public_catalog, validate_generation
 from .db import now_iso
 from .http_client import link_expiry, parse_history
-from .media import UploadError, save_upload
+from .media import UploadError, audio_seconds, save_upload
 from .security import api_key_matches, bearer_token
 
 log = logging.getLogger(__name__)
@@ -109,7 +110,7 @@ async def create_generation(svc: Any, form: FormData, idempotency_key: str | Non
     first_frame = _one_upload(form, "first_frame")
     last_frame = _one_upload(form, "last_frame")
 
-    def validate(image_paths, audio_paths, first, last):
+    def validate(image_paths, audio_paths, first, last, audio_lengths=None):
         try:
             return validate_generation(
                 model_name=model,
@@ -121,6 +122,7 @@ async def create_generation(svc: Any, form: FormData, idempotency_key: str | Non
                 audio=audio_paths,
                 first_frame=first,
                 last_frame=last,
+                audio_seconds=audio_lengths,
             )
         except ValidationError as exc:
             raise ApiError(400, "invalid_input", str(exc)) from exc
@@ -168,7 +170,18 @@ async def create_generation(svc: Any, form: FormData, idempotency_key: str | Non
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
 
-    spec = validate(image_paths, audio_paths, frame_paths["first_frame"], frame_paths["last_frame"])
+    try:
+        # Audio lengths can only be checked once the files are on disk.
+        spec = validate(
+            image_paths,
+            audio_paths,
+            frame_paths["first_frame"],
+            frame_paths["last_frame"],
+            [audio_seconds(Path(path)) for path in audio_paths],
+        )
+    except ApiError:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
     canonical = {
         "model": spec.model.name,
         "prompt": spec.prompt,

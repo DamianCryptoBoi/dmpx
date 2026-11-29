@@ -11,7 +11,15 @@ from pathlib import Path
 from typing import Any
 
 from .accounts import AccountService
-from .browser import BrowserError, BrowserManager, GenerationRejected, LoginAttention, LoginFailed, SubmitUncertain
+from .browser import (
+    BrowserError,
+    BrowserManager,
+    GenerationRejected,
+    LoginAttention,
+    LoginFailed,
+    ReferencesRefused,
+    SubmitUncertain,
+)
 from .catalog import PRICES, GenerationSpec, ValidationError, validate_generation
 from .config import Settings
 from .db import Database, now_iso
@@ -180,8 +188,9 @@ class JobQueue:
                 )
             except BrowserError as exc:
                 failure = self._classify(account_id, exc)
-                # Dreamina answered ret != 0: nothing was charged, nothing to poll.
-                definitive = isinstance(exc, GenerationRejected)
+                # Dreamina answered ret != 0 or refused the files: nothing was
+                # charged, nothing to poll, and another account would do the same.
+                definitive = isinstance(exc, (GenerationRejected, ReferencesRefused))
                 # Page problems are retried; account problems fail at once.
                 retryable = not definitive and not isinstance(exc, (LoginAttention, LoginFailed))
             except Exception as exc:
@@ -249,6 +258,8 @@ class JobQueue:
             return "session_expired", message
         if isinstance(exc, SubmitUncertain):
             return "upstream_timeout", message
+        if isinstance(exc, ReferencesRefused):
+            return "invalid_input", message
         return "upstream_rejected", message
 
     async def _export_cookies_quietly(self, account_id: str) -> None:

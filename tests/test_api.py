@@ -120,6 +120,34 @@ def test_generation_validation(client, services, data, upload, message):
     assert not any(services.settings.jobs_dir.iterdir())
 
 
+def wav(seconds, rate=8000):
+    import io
+    import wave
+
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(b"\x00\x00" * int(seconds * rate))
+    return buffer.getvalue()
+
+
+def test_audio_too_long_in_total_is_refused_up_front(client, services):
+    make_ready(services, "alpha")
+    upload = [("images", ("a.png", PNG, "image/png"))] + [
+        ("audio", (f"v{n}.wav", wav(12), "audio/wav")) for n in range(1, 4)
+    ]
+    data = {**FORM, "prompt": "@image1 talks with @audio1 @audio2 @audio3"}
+    response = post(client, data=data, upload=upload)
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"
+    assert "36.0 s" in response.json()["error"]["message"]
+    assert not any(services.settings.jobs_dir.iterdir())
+    upload[-1] = ("audio", ("v3.wav", wav(5), "audio/wav"))  # 29 s in total
+    assert post(client, key="key-2", data=data, upload=upload).status_code == 202
+
+
 def test_idempotency_key_is_required(client, services):
     make_ready(services, "alpha")
     response = post(client, key=None)

@@ -75,6 +75,8 @@ VISIBLE_POPOVER = '.lv-popover-inner'
 CHIP = 'span.node-referenceMentionTag'
 REFERENCE_BODY = '[data-native-reference-body]'
 STACK_CARDS = 2  # cards the collapsed reference stack draws, however many it holds
+# The warning the page flashes (about 3 s) when it refuses dropped files.
+REFUSAL_MESSAGE = '.lv-message-warning .lv-message-content, .lv-message-error .lv-message-content'
 FIRST_SLOT = '[id$="reference-upload-0"]'
 SECOND_SLOT = '[id$="reference-upload-1"]'
 GENERATE_PATH = "/mweb/v1/aigc_draft/generate"
@@ -104,6 +106,12 @@ class NotSubmitted(BrowserError):
 
 class ModelUnavailable(BrowserError):
     """The account's model menu lacks the model; models differ by region."""
+
+
+class ReferencesRefused(BrowserError):
+    """The page refused the dropped files (e.g. too much audio); every account would."""
+
+    code = "invalid_input"
 
 
 class SubmitUncertain(BrowserError):
@@ -887,6 +895,12 @@ class BrowserManager:
             busy = await page.locator('[id*="reference-upload"][aria-busy="true"]').count()
             if bodies >= drawn and not busy:
                 return
+            # A file that breaks a rule (e.g. total audio over 30 s) makes the
+            # page refuse the whole drop: it warns and adds nothing.
+            refusal = page.locator(REFUSAL_MESSAGE)
+            if not bodies and not busy and await refusal.count():
+                reason = (await refusal.first.inner_text()).strip()  # relay-text-ok
+                raise ReferencesRefused(f"the references were refused: {reason}")
             await page.wait_for_timeout(500)
         raise BrowserError("reference upload did not finish")
 

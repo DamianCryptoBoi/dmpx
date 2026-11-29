@@ -8,6 +8,7 @@ import shutil
 import time
 from pathlib import Path
 
+import mutagen
 from fastapi import UploadFile
 
 IMAGE_TYPES = {
@@ -93,6 +94,16 @@ async def save_upload(
         raise
     finally:
         await upload.close()
+
+
+def audio_seconds(path: Path) -> float | None:
+    """Length of a WAV or MP3 file, or None when it cannot be read."""
+    try:
+        audio = mutagen.File(path)
+    except Exception:
+        return None
+    length = getattr(getattr(audio, "info", None), "length", None)
+    return float(length) if length else None
 
 
 def hash_file(path: Path) -> str:

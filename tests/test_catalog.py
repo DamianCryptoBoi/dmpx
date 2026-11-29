@@ -70,6 +70,18 @@ def test_reference_counts_per_model():
         valid(model_name="seedance-2.0-fast", resolution="720p", audio=["a"] * 4)
 
 
+def test_audio_length_limits_per_model():
+    # The page refuses every reference at once when one of these is broken.
+    valid(audio=["a"] * 3, audio_seconds=[10.0, 10.0, 10.0])
+    with pytest.raises(ValidationError, match="36.0 s.*at most 30.2 s"):
+        valid(audio=["a"] * 3, audio_seconds=[12.0, 12.0, 12.0])
+    with pytest.raises(ValidationError, match="audio2 is 1.0 s.*at least 1.8 s"):
+        valid(audio=["a"] * 2, audio_seconds=[5.0, 1.0])
+    with pytest.raises(ValidationError, match="at most 15 s"):
+        valid(model_name="seedance-2.0-mini", resolution="720p", audio=["a"] * 2, audio_seconds=[8.0, 8.0])
+    valid(audio=["a"] * 2, audio_seconds=[None, 20.0])  # an unreadable length is left to the page
+
+
 def test_tokens_must_point_at_files():
     assert [(t.kind, t.index) for t in parse_prompt_tokens("@image2 and @audio1")] == [("image", 2), ("audio", 1)]
     valid(prompt="@image1 sings @audio1", images=["i"], audio=["a"])

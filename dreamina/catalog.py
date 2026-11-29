@@ -27,7 +27,8 @@ class ModelSpec:
     max_images: int
     max_audio: int
     max_prompt_chars: int
-    max_audio_seconds: float
+    max_audio_seconds: float  # all audio files together
+    min_audio_seconds: float  # each audio file
     # Dreamina commerce benefit type, formatted with the resolution.
     benefit_pattern: str = ""
 
@@ -50,6 +51,7 @@ MODELS: dict[str, ModelSpec] = {
         max_audio=10,
         max_prompt_chars=15000,
         max_audio_seconds=30.2,
+        min_audio_seconds=1.8,
         benefit_pattern="seedance_25_{resolution}_no_input_video_output",
     ),
     "seedance-2.5-flash": ModelSpec(
@@ -62,6 +64,7 @@ MODELS: dict[str, ModelSpec] = {
         max_audio=5,
         max_prompt_chars=15000,
         max_audio_seconds=30.2,
+        min_audio_seconds=1.8,
         benefit_pattern="seedance_25_flash_{resolution}_no_input_video",
     ),
     "seedance-2.0-fast": ModelSpec(
@@ -74,6 +77,7 @@ MODELS: dict[str, ModelSpec] = {
         max_audio=3,
         max_prompt_chars=4000,
         max_audio_seconds=15.0,
+        min_audio_seconds=2.0,
         benefit_pattern="seedance_20_fast_{resolution}_output",
     ),
     "seedance-2.0-mini": ModelSpec(
@@ -86,6 +90,7 @@ MODELS: dict[str, ModelSpec] = {
         max_audio=3,
         max_prompt_chars=4000,
         max_audio_seconds=15.0,
+        min_audio_seconds=2.0,
         benefit_pattern="seedance_20_mini_{resolution}_output",
     ),
 }
@@ -180,6 +185,7 @@ def validate_generation(
     audio: list[str] | None = None,
     first_frame: str | None = None,
     last_frame: str | None = None,
+    audio_seconds: list[float | None] | None = None,
 ) -> GenerationSpec:
     model = get_model(model_name)
     images = list(images or [])
@@ -218,6 +224,19 @@ def validate_generation(
         raise ValidationError(f"{model.name} accepts at most {model.max_images} images")
     if audio_count > model.max_audio:
         raise ValidationError(f"{model.name} accepts at most {model.max_audio} audio files")
+    # The page refuses every reference at once when one of these is broken.
+    # A length that could not be read (None) is left to the page.
+    lengths = list(audio_seconds or [])
+    for index, seconds in enumerate(lengths, 1):
+        if seconds is not None and seconds < model.min_audio_seconds:
+            raise ValidationError(
+                f"audio{index} is {seconds:.1f} s; {model.name} needs each audio file to be at least {model.min_audio_seconds:g} s"
+            )
+    total = sum(seconds for seconds in lengths if seconds is not None)
+    if total > model.max_audio_seconds:
+        raise ValidationError(
+            f"the audio files add up to {total:.1f} s; {model.name} accepts at most {model.max_audio_seconds:g} s of audio in total"
+        )
 
     tokens = parse_prompt_tokens(prompt)
     for token in tokens:

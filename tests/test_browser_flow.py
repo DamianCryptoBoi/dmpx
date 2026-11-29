@@ -262,9 +262,11 @@ BANNED = [
 
 
 def test_browser_driver_never_reads_visible_text():
-    # The one allowed read-back compares the editor with our own prompt and is
-    # marked on its line.
-    lines = [line for line in Path(browser.__file__).read_text().splitlines() if "own-text-ok" not in line]
+    # Two read-backs are allowed, each marked on its line: one compares the
+    # editor with our own prompt (own-text-ok), one passes a refusal message on
+    # to the client without acting on its words (relay-text-ok).
+    allowed = ("own-text-ok", "relay-text-ok")
+    lines = [line for line in Path(browser.__file__).read_text().splitlines() if not any(m in line for m in allowed)]
     source = "\n".join(lines)
     found = [pattern for pattern in BANNED if re.search(pattern, source)]
     assert found == [], f"localized-text selectors in browser.py: {found}"
@@ -462,6 +464,39 @@ async def test_reference_upload_finishes_with_more_files_than_the_stack_draws(ma
     await manager._upload_references(page, files)
     assert page.files == count
     assert page.polls >= 2  # waited while the slot was busy
+
+
+class RefusingPage(StackPage):
+    """Dropped files break a rule: the page shows a warning and adds nothing."""
+
+    def locator(self, selector):
+        page = self
+
+        class Toast:
+            async def count(self):
+                if selector == browser.REFUSAL_MESSAGE:
+                    return 1 if page.files else 0
+                if selector == browser.REFERENCE_BODY:
+                    return 0
+                return 1 if selector == browser.FIRST_SLOT else 0
+
+            @property
+            def first(self):
+                return self
+
+            async def inner_text(self):
+                return "Total audio duration can't exceed 30s"
+
+        return Toast()
+
+
+async def test_refused_references_fail_at_once_with_the_reason(manager, tmp_path):
+    path = tmp_path / "audio1.wav"
+    path.write_bytes(b"wav")
+    page = RefusingPage()
+    with pytest.raises(browser.ReferencesRefused, match="Total audio duration can't exceed 30s"):
+        await manager._upload_references(page, [str(path)])
+    assert page.polls <= 1
 
 
 def test_render_failures_explain_the_reason():

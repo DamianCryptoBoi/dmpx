@@ -14,6 +14,7 @@ dependencies = [
     "python-multipart==0.0.34",
     "patchright==1.64.4",
     "shardx==2.1.7",
+    "mutagen==1.48.1",
 ]
 
 [dependency-groups]
