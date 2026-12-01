@@ -508,3 +508,129 @@ def test_render_failures_explain_the_reason():
     message = render_failure(state.fail_code, state.fail_msg)
     assert "code 2052" in message and "copyrighted music" in message and "nothing was charged" in message
     assert render_failure("7", None) == "the generation failed while rendering (code 7)"
+
+
+class ToolbarPage:
+    """The settings toolbar. A select left focused by the model step reflows
+    the toolbar on the next press, so a click made while it is focused lands
+    beside its button and opens nothing. Escape closes the resolution popover
+    but not the duration one, which closes when its trigger is clicked again."""
+
+    def __init__(self, swallow_clicks=1):
+        self.select_focused = True
+        self.swallow_clicks = swallow_clicks
+        self.open = None  # index of the open popover
+        self.resolution = "480p"
+        self.duration = "5"
+        self.keyboard = self
+        self.clicks = []
+
+    async def evaluate(self, script, arg=None):
+        if "blur" in script:
+            self.select_focused = False
+            return None
+        if "pops" in script:  # _click_radio_in_visible_popover
+            if self.open != 0:
+                return None
+            self.resolution = arg
+            return True
+        raise AssertionError(script)
+
+    async def wait_for_timeout(self, ms):
+        pass
+
+    async def press(self, key):
+        if key == "Escape" and self.open == 0:
+            self.open = None
+
+    def locator(self, selector):
+        page = self
+        if selector == browser.SETTINGS_BUTTON:
+            return ToolbarButtons(page)
+        if selector == f"{browser.VISIBLE_POPOVER}:visible":
+            return Counted(1 if page.open is not None else 0)
+        if selector.endswith('input[role="spinbutton"]'):
+            return Spin(page) if page.open == 1 else Counted(0)
+        raise AssertionError(selector)
+
+
+class Counted:
+    def __init__(self, n):
+        self.n = n
+
+    async def count(self):
+        return self.n
+
+
+class ToolbarButtons:
+    def __init__(self, page):
+        self.page = page
+
+    async def count(self):
+        return 2
+
+    def nth(self, index):
+        return ToolbarButton(self.page, index)
+
+
+class ToolbarButton:
+    def __init__(self, page, index):
+        self.page = page
+        self.index = index
+
+    async def is_visible(self):
+        return True
+
+    async def evaluate(self, script):
+        pass
+
+    async def click(self, timeout=None):
+        page = self.page
+        page.clicks.append(self.index)
+        if page.select_focused or page.swallow_clicks:
+            page.select_focused = False
+            page.swallow_clicks = max(0, page.swallow_clicks - 1)
+            return
+        page.open = None if page.open == self.index else self.index
+
+
+class Spin(Counted):
+    def __init__(self, page):
+        super().__init__(1)
+        self.page = page
+
+    @property
+    def first(self):
+        return self
+
+    async def fill(self, value):
+        self.page.duration = value
+
+    async def press(self, key):
+        pass
+
+    async def input_value(self):
+        return self.page.duration
+
+
+async def test_swallowed_settings_clicks_are_retried(manager):
+    page = ToolbarPage(swallow_clicks=1)
+    await manager._set_radio(page, "720p")
+    assert page.resolution == "720p"
+    assert page.open is None
+    await manager._set_duration(page, 12)
+    assert page.duration == "12"
+
+
+async def test_duration_popover_is_closed_by_its_trigger(manager):
+    page = ToolbarPage(swallow_clicks=0)
+    await manager._set_duration(page, 8)
+    assert page.duration == "8"
+    assert page.open is None  # Escape alone leaves it open over the toolbar
+
+
+async def test_focused_select_is_blurred_before_the_first_settings_click(manager):
+    page = ToolbarPage(swallow_clicks=0)
+    await manager._set_radio(page, "720p")
+    assert page.resolution == "720p"
+    assert page.clicks[0] == 0 and page.clicks.count(0) == 1  # opened with one click

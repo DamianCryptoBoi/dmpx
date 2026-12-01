@@ -110,7 +110,7 @@ const created = await fetch("https://dreamina.example.com/v1/generations", {
 ```
 
 Jobs move `queued → submitting → running → succeeded | failed`. Status is
-polled every 15 s for up to 15 minutes (`DREAMINA_POLL_*`).
+polled every 15 s for up to an hour (`DREAMINA_POLL_*`).
 
 Videos are never stored on or relayed through the server. A succeeded
 generation carries `video_url`, Dreamina's own pre-signed CDN link to the MP4

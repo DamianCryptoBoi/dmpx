@@ -954,18 +954,45 @@ class BrowserManager:
             raise BrowserError(f"upload drop failed: {result}")
 
     async def _open_settings_button(self, page: Page, button) -> bool:
-        """Open one settings popover. The toolbar scrolls horizontally and a
-        clipped trigger does not open its popover, so center it first."""
+        """Open one settings popover and confirm it is showing.
+
+        The model and mode selects stay focused after use, and the press that
+        blurs one reflows the toolbar, so that click lands beside its button
+        and opens nothing. Blur first, and click again if nothing opened. The
+        toolbar also scrolls horizontally and a clipped trigger does not open
+        its popover, so center it first."""
         if not await button.is_visible():
             return False
+        await page.evaluate("() => document.activeElement && document.activeElement.blur && document.activeElement.blur()")
         await button.evaluate("e => e.scrollIntoView({block: 'nearest', inline: 'center'})")
         await page.wait_for_timeout(250)
-        try:
-            await button.click(timeout=2_500)
-        except PlaywrightTimeoutError:
-            return False
-        await page.wait_for_timeout(400)
-        return True
+        for _ in range(3):
+            try:
+                await button.click(timeout=2_500)
+            except PlaywrightTimeoutError:
+                return False
+            for _ in range(4):
+                await page.wait_for_timeout(250)
+                if await self._settings_popover_shown(page):
+                    return True
+        return False
+
+    @staticmethod
+    async def _settings_popover_shown(page: Page) -> bool:
+        return await page.locator(f"{VISIBLE_POPOVER}:visible").count() > 0
+
+    async def _close_settings(self, page: Page, button) -> None:
+        """Escape closes the resolution popover but not the duration one,
+        which closes when its trigger is clicked again."""
+        await self._close_menu(page)
+        for _ in range(2):
+            if not await self._settings_popover_shown(page):
+                return
+            try:
+                await button.click(timeout=2_500)
+            except PlaywrightTimeoutError:
+                return
+            await page.wait_for_timeout(400)
 
     async def _set_radio(self, page: Page, value: str) -> None:
         if not value or value == "adaptive":
@@ -975,10 +1002,11 @@ class BrowserManager:
             return
         buttons = page.locator(SETTINGS_BUTTON)
         for index in range(await buttons.count()):
-            if not await self._open_settings_button(page, buttons.nth(index)):
+            button = buttons.nth(index)
+            if not await self._open_settings_button(page, button):
                 continue
             selected = await self._click_radio_in_visible_popover(page, value)
-            await self._close_menu(page)
+            await self._close_settings(page, button)
             if selected is True:
                 return
         raise BrowserError(f"could not select setting {value}")
@@ -1007,7 +1035,8 @@ class BrowserManager:
     async def _set_duration(self, page: Page, seconds: int) -> None:
         buttons = page.locator(SETTINGS_BUTTON)
         for index in range(await buttons.count()):
-            if not await self._open_settings_button(page, buttons.nth(index)):
+            button = buttons.nth(index)
+            if not await self._open_settings_button(page, button):
                 continue
             inputs = page.locator(f'{VISIBLE_POPOVER}:visible input[role="spinbutton"]')
             if await inputs.count():
@@ -1015,11 +1044,11 @@ class BrowserManager:
                 await spin.fill(str(seconds))
                 await spin.press("Enter")
                 accepted = await spin.input_value() == str(seconds)
-                await self._close_menu(page)
+                await self._close_settings(page, button)
                 if not accepted:
                     raise BrowserError("duration input did not accept the requested value")
                 return
-            await self._close_menu(page)
+            await self._close_settings(page, button)
         raise BrowserError("duration selector not found")
 
     async def _caret_to_end(self, page: Page) -> None:

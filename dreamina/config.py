@@ -136,7 +136,7 @@ class Settings:
             workspace_url=get("DREAMINA_WORKSPACE_URL", DEFAULT_WORKSPACE_URL) or DEFAULT_WORKSPACE_URL,
             generation_timeout_seconds=max(60, _as_int(get("DREAMINA_GENERATION_TIMEOUT_SECONDS"), 600)),
             poll_interval_seconds=max(5, _as_int(get("DREAMINA_POLL_INTERVAL_SECONDS"), 15)),
-            poll_timeout_seconds=max(60, _as_int(get("DREAMINA_POLL_TIMEOUT_SECONDS"), 900)),
+            poll_timeout_seconds=max(60, _as_int(get("DREAMINA_POLL_TIMEOUT_SECONDS"), 3600)),
             max_image_bytes=max(1, _as_int(get("DREAMINA_MAX_IMAGE_BYTES"), 20 * 1024 * 1024)),
             max_audio_bytes=max(1, _as_int(get("DREAMINA_MAX_AUDIO_BYTES"), 15 * 1024 * 1024)),
             max_request_bytes=max(1, _as_int(get("DREAMINA_MAX_REQUEST_BYTES"), 60 * 1024 * 1024)),
