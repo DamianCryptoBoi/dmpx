@@ -60,10 +60,14 @@ POPUP = (
     '.lv-modal-wrapper:not(:has(input)):not(:has([class*="login"])):not(:has([class*="sign_in"]))'
     ':not(:has([class*="aigc-compliance-confirmation"]))'
 )
-COMBOBOX = '[role="combobox"]'
+MODEL_LABEL = '[class*="model-label"]'
+# The toolbar's dropdowns, in page order. The model picker became a plain
+# button (December 2026) while the others stayed comboboxes; one list keeps
+# "the selector after the model" meaning the reference-mode menu, not the
+# tool switcher that precedes it.
+COMBOBOX = f':is([role="combobox"], button:has({MODEL_LABEL}))'
 MODEL_OPTION = '[data-selector-option="model"][data-model-key="{key}"]'
 MODEL_PANEL_OPTIONS = '[data-selector-panel="true"] [data-selector-option="model"]'
-MODEL_LABEL = '[class*="model-label"]'
 MENU_OPTIONS = '.lv-select-popup li[role="option"]'
 # Settings popovers (aspect/resolution, duration). Toggles such as the
 # director-studio effects button open no popover and must never be clicked.
